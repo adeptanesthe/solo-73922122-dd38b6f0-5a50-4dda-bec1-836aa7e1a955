@@ -229,6 +229,96 @@ class ServiceCase(unittest.TestCase):
         self.assertEqual(len(orders), len(service.SYNTHETIC))
         c.close()
 
+    # ---------- 新规则：尾数并列三级排序（数值相同按受理先后）----------
+    def test_11_tie_same_remainder_numeric_then_acceptance(self):
+        # 净值 1.2345 = 12345 micro，尾 = (45*份额) % 100；
+        # 份额 3/23/43 的尾数都为 35。
+        # 三笔同尾数；单号数值：0009->9、0007->7、7->7。
+        # 数值同为 7 的两笔："0007" 先受理（order_id 小），"7" 后受理。
+        # 总 raw = 69*12345 = 851805 -> 总额 8518 分；
+        # 舍尾合计 370+2839+5308 = 8517，余 1 分 -> 唯一补发名额归
+        # 排序最前者：同数值 7 中受理更早的 "0007"。
+        service.submit_order(self.conn, "0009", "sub", "3")    # 先受理
+        service.submit_order(self.conn, "0007", "sub", "23")  # 第二受理
+        service.submit_order(self.conn, "7", "sub", "43")     # 第三受理
+        service.close_day(self.conn, self.day_id)
+        self._pricing(adj="0", thr="999")
+
+        result = service.confirm_day(self.conn, self.day_id)
+        amap = {r["order_no"]: r for r in result["allocations"]}
+        self.assertEqual(amap["0009"]["remainder"], 35)
+        self.assertEqual(amap["0007"]["remainder"], 35)
+        self.assertEqual(amap["7"]["remainder"], 35)
+        # 单号数值升序：7 组在 9 前；数值相同按受理先后：0007 在 7 前
+        self.assertEqual(amap["0007"]["amount_cents"], 2839 + 1)  # 2840
+        self.assertEqual(amap["7"]["amount_cents"], 5308)
+        self.assertEqual(amap["0009"]["amount_cents"], 370)
+        self.assertEqual(sum(r["amount_cents"] for r in result["allocations"]),
+                         8518)
+        # 库内确认单与返回明细一致
+        db_map = {c["order_no"]: c["amount_cents"]
+                  for c in service.list_confirmations(self.conn, self.day_id)}
+        self.assertEqual(db_map, {"0009": 370, "0007": 2840, "7": 5308})
+
+    def test_12_streaming_engine_matches_pure_oracle(self):
+        # 较大单量（含大量同尾数）：流式 SQL 引擎必须与 _allocate 纯参考
+        # 实现的三级排序/分单结果逐笔一致。
+        n_sub, n_red = 400, 160
+        for i in range(n_sub):
+            # 份额在 1..20 循环：尾数只有 20 种、每种大量并列
+            service.submit_order(self.conn, f"{100000 + i:06d}", "sub", (i % 20) + 1)
+        for i in range(n_red):
+            service.submit_order(self.conn, f"{200000 + i:06d}", "red", (i % 17) + 1)
+        service.close_day(self.conn, self.day_id)
+        self._pricing(adj="0", thr="1000000000")   # 不触发摆动，统一净值=12345
+
+        result = service.confirm_day(self.conn, self.day_id)
+        self.assertEqual(result["final_nav"], 12345)
+
+        orders = service.list_orders(self.conn, self.day_id)
+        oracle = {}
+        for kind in ("sub", "red"):
+            kind_items = [o for o in orders if o["kind"] == kind]
+            for r in service._allocate(kind_items, 12345):
+                oracle[r["order_no"]] = r["amount_cents"]
+        actual = {r["order_no"]: r["amount_cents"]
+                  for r in result["allocations"]}
+        self.assertEqual(actual, oracle)
+        self.assertEqual(len(actual), n_sub + n_red)
+
+        # 紧凑入口 + 结果视图的聚合数字与库内一致
+        view = service.result_view(
+            self.conn, service.get_day(self.conn, self.day_id))
+        self.assertEqual(view["order_count"], n_sub + n_red)
+        self.assertEqual(view["kinds"]["sub"]["orders"], n_sub)
+        self.assertEqual(view["kinds"]["red"]["orders"], n_red)
+        self.assertEqual(view["total_cents"],
+                         sum(actual.values()))
+
+    def test_13_issue_day_compact_replay_no_rewrite(self):
+        for no, sh in (("9101", 100), ("9102", 120), ("9103", 60)):
+            service.submit_order(self.conn, no, "sub", sh)
+        service.close_day(self.conn, self.day_id)
+        self._pricing(thr="100")
+
+        first = service.issue_day(self.conn, self.day_id)
+        self.assertFalse(first["replayed"])
+        self.assertNotIn("allocations", first)          # 在线路径不物化明细
+        self.assertEqual(first["final_nav"], 12345 + 12)
+        self.assertEqual(first["kinds"]["sub"]["orders"], 3)
+
+        rows_before = service.list_confirmations(self.conn, self.day_id)
+        checksum_before = [(c["order_no"], c["amount_cents"], c["confirmed_at"])
+                           for c in rows_before]
+        again = service.issue_day(self.conn, self.day_id)
+        self.assertTrue(again["replayed"])
+        rows_after = service.list_confirmations(self.conn, self.day_id)
+        checksum_after = [(c["order_no"], c["amount_cents"], c["confirmed_at"])
+                          for c in rows_after]
+        # 再办已出单日：不重写确认单（行内容与受理时间戳完全不变）
+        self.assertEqual(checksum_after, checksum_before)
+        self.assertEqual(len(rows_after), 3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

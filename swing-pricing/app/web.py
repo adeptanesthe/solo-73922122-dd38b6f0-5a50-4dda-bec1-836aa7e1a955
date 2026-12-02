@@ -37,8 +37,8 @@ def create_app(db_path: str | None = None) -> Flask:
             open_day = service.get_open_day(conn)
             enriched = []
             for d in days:
-                s = service.day_summary(conn, d)
-                d["summary"] = s
+                # 列表页只需计数/份额汇总：走 SQL 聚合，不逐笔加载。
+                d["summary"] = service.day_aggregates(conn, d["day_id"])
                 enriched.append(d)
             return render_template("index.html", days=enriched, open_day=open_day)
         finally:
@@ -54,6 +54,21 @@ def create_app(db_path: str | None = None) -> Flask:
             open_day = service.get_open_day(conn)
             return render_template("day.html", day=day, summary=summary,
                                    confirms=confirms, open_day=open_day)
+        finally:
+            conn.close()
+
+    @app.get("/days/<int:day_id>/result")
+    def day_result(day_id: int):
+        """出单结果页：先展示出单结果与统一净值（仅聚合数据，内存有界），
+        财务再从这里点开原日详情核对逐笔款。"""
+        conn = get_db()
+        try:
+            day = service.get_day(conn, day_id)
+            if day["status"] != "confirmed":
+                flash("该日尚未出单，请先在工作日详情完成出单", "error")
+                return redirect(url_for("day_detail", day_id=day_id))
+            stats = service.result_view(conn, day)
+            return render_template("confirm_result.html", day=day, stats=stats)
         finally:
             conn.close()
 
@@ -114,17 +129,20 @@ def create_app(db_path: str | None = None) -> Flask:
         conn = get_db()
         try:
             try:
-                result = service.confirm_day(conn, day_id)
+                # 在线出单走内存有界的流式引擎；成功（含已出单重办）后
+                # PRG 到独立的出单结果页，先看结果与统一净值。
+                result = service.issue_day(conn, day_id)
                 if result.get("replayed"):
-                    flash(result["message"], "ok")
+                    flash(result.get("message", "当日已出单，确认单照旧"), "ok")
                 else:
                     direction = {"up": "上调", "down": "下调"}.get(
                         result["direction"], "未达门槛，不调价")
-                    flash(f"出单完成：统一净值 {service.price_text(result['final_nav'])} 元/份（{direction}）",
-                          "ok")
+                    flash(f"出单完成：统一净值 {service.price_text(result['final_nav'])} 元/份"
+                          f"（{direction}），确认款与已出单状态已一起生效", "ok")
             except service.ServiceError as e:
                 flash(str(e), "error")
-            return redirect(url_for("day_detail", day_id=day_id))
+                return redirect(url_for("day_detail", day_id=day_id))
+            return redirect(url_for("day_result", day_id=day_id))
         finally:
             conn.close()
 
@@ -207,7 +225,10 @@ def create_app(db_path: str | None = None) -> Flask:
         conn = get_db()
         try:
             try:
-                result = service.confirm_day(conn, day_id)
+                # 在线出单走流式磁盘引擎，响应为紧凑结果（含分类汇总）；
+                # 逐笔确认款仍由 GET /api/days/<id> 的 confirmations 提供，
+                # 字段格式与旧版一致。
+                result = service.issue_day(conn, day_id)
                 return jsonify({"ok": True, **result})
             except service.ServiceError as e:
                 return jsonify({"ok": False, "error": str(e)}), 409

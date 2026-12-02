@@ -108,6 +108,49 @@ class WebCase(unittest.TestCase):
                                    "threshold": "10"})
         self.assertEqual(r.status_code, 409)  # 下调后非正
 
+    def test_result_page_after_form_confirm(self):
+        # 封单 + 定价（合成单净申购 255 >= 50 -> 上调 1.2357）
+        days = self.client.get("/api/days").get_json()
+        d1 = next(d for d in days if d["day_date"] == "2026-12-01")
+        did = d1["day_id"]
+        self.assertTrue(self.client.post(f"/api/days/{did}/close").get_json()["ok"])
+        self.assertTrue(self.client.post(
+            f"/api/days/{did}/pricing",
+            json={"base_nav": "1.2345", "adjustment": "0.0012",
+                  "threshold": "50"}).get_json()["ok"])
+
+        # 工作日列表对 closed 日给出直接出单表单
+        home = self.client.get("/").get_data(as_text=True)
+        self.assertIn(f'action="/days/{did}/confirm"', home)
+
+        # 表单出单：302 PRG 到独立结果页（不再直接落详情页）
+        r = self.client.post(f"/days/{did}/confirm", follow_redirects=False)
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(f"/days/{did}/result", r.headers["Location"])
+
+        page = self.client.get(f"/days/{did}/result")
+        self.assertEqual(page.status_code, 200)
+        text = page.get_data(as_text=True)
+        self.assertIn("出单结果", text)
+        self.assertIn("1.2357", text)          # 统一净值先展示
+        self.assertIn("核对逐笔款", text)       # 可点开原日详情
+        self.assertIn("已出单", text)
+
+        # 原日详情含逐笔确认表与锚点
+        detail = self.client.get(f"/days/{did}")
+        dtext = detail.get_data(as_text=True)
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn('id="confirmations"', dtext)
+        self.assertIn("1001", dtext)           # 合成单号逐笔可见
+
+        # 结果页对未出单日会跳回详情
+        d2 = next(d for d in self.client.get("/api/days").get_json()
+                  if d["day_date"] == "2026-12-02")
+        r2 = self.client.get(f"/days/{d2['day_id']}/result",
+                              follow_redirects=False)
+        self.assertEqual(r2.status_code, 302)
+        self.assertIn(f"/days/{d2['day_id']}", r2.headers["Location"])
+
     def test_html_forms_render(self):
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)

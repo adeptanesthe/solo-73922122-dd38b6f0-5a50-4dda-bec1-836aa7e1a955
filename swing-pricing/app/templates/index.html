@@ -25,7 +25,9 @@
       <li>财务封单，新单自动进次日开放日。</li>
       <li>封单后录入基础净值、每份调价额、净份额门槛。</li>
       <li>出单：净申购/净赎回达门槛则统一净值上调/下调，否则用基础净值。</li>
-      <li>确认单同日一起可查；出单中断重办不重复入账。</li>
+      <li>出单后先显示出单结果与统一净值，再点开原日详情核对逐笔款。</li>
+      <li>确认款与已出单状态同一事务生效；中断仍待确认、重启可重办、已出单不重写。</li>
+      <li>流式算款 + 本地临时盘分单，服务额外内存与当日笔数无关。</li>
     </ol>
   </section>
 </div>
@@ -48,7 +50,18 @@
         <td class="num">{{ d.summary.red_shares }}</td>
         <td class="num">{{ d.summary.net_sub }}</td>
         <td class="num">{{ d.final_nav|price }}</td>
-        <td><a href="{{ url_for('day_detail', day_id=d.day_id) }}">进入 →</a></td>
+        <td style="white-space:nowrap">
+          <a href="{{ url_for('day_detail', day_id=d.day_id) }}">进入 →</a>
+          {% if d.status == 'closed' %}
+          <form class="inline-btn" method="post"
+                action="{{ url_for('confirm_day', day_id=d.day_id) }}"
+                onsubmit="return confirm('确认对 {{ d.day_date }} 出单？\n整日确认款与“已出单”状态将在同一事务生效，中途失败可重办。');">
+            <button class="btn-mini" type="submit">出单</button>
+          </form>
+          {% elif d.status == 'confirmed' %}
+          <a href="{{ url_for('day_result', day_id=d.day_id) }}">出单结果</a>
+          {% endif %}
+        </td>
       </tr>
     {% else %}
       <tr><td colspan="8" class="muted">暂无数据，提交第一张单即自动建日。</td></tr>

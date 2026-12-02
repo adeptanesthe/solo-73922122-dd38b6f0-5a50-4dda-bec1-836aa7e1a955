@@ -1,7 +1,11 @@
 __pycache__/
+**/__pycache__/
 *.pyc
 .git/
 tests/
+.venv/
+venv/
 *.db
 *.db-wal
 *.db-shm
+*.log

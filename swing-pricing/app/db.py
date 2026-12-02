@@ -56,6 +56,10 @@ def connect(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 30000")
+    # 出单分单的临时排序/落盘工作区一律使用本地临时盘（temp_store=FILE），
+    # 大批量尾数排名通过 TEMP 表 + ORDER BY ... LIMIT 在 SQLite 内完成，
+    # Python 进程只持有分批游标，额外工作内存不随当日笔数增长。
+    conn.execute("PRAGMA temp_store = 1")
     return conn
 
 

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block body %}
+<p>
+  <a href="{{ url_for('index') }}">← 返回工作日总览</a>
+  ·
+  <a href="{{ url_for('day_detail', day_id=day.day_id) }}#confirmations">打开 {{ day.day_date }} 原日详情核对逐笔款 →</a>
+</p>
+
+<section class="card result-hero">
+  <div class="result-head">
+    <h2 style="margin:0">{{ day.day_date }} · 出单结果
+      <span class="tag confirmed">已出单</span>
+    </h2>
+    <span class="muted">生效时间 {{ stats.confirmed_at or day.created_at }}</span>
+  </div>
+
+  <div class="nav-hero">
+    <div class="nav-label">本次出单统一净值</div>
+    <div class="nav-value">{{ day.final_nav|price }}<span class="nav-unit"> 元/份</span></div>
+    <div class="nav-meta">
+      摆动方向：
+      <strong>
+        {% if day.swing_direction == 'up' %}上调（净申购达门槛）
+        {% elif day.swing_direction == 'down' %}下调（净赎回达门槛）
+        {% else %}未达门槛，采用基础净值{% endif %}
+      </strong>
+      ｜ 基础净值 {{ day.base_nav|price }} ＋/− 调价额 {{ day.adjustment|price }}
+      ｜ 门槛 {{ day.threshold }} 份
+    </div>
+  </div>
+
+  <table class="result-totals">
+    <thead><tr>
+      <th>类别</th><th class="num">笔数</th><th class="num">全日总份额</th>
+      <th class="num">全日总款(元，4位原始)</th>
+      <th class="num">四舍五入确认总额(元)</th>
+      <th class="num">余分补发笔数</th>
+    </tr></thead>
+    <tbody>
+      <tr>
+        <td class="badge-sub">申购</td>
+        <td class="num">{{ stats.kinds.sub.orders }}</td>
+        <td class="num">{{ stats.kinds.sub.shares }}</td>
+        <td class="num">{{ '%.4f'|format(stats.kinds.sub.total_raw_micros / 10000) }}</td>
+        <td class="num"><strong>{{ stats.kinds.sub.total_cents|money }}</strong></td>
+        <td class="num">{{ stats.kinds.sub.extra_count }}</td>
+      </tr>
+      <tr>
+        <td class="badge-red">赎回</td>
+        <td class="num">{{ stats.kinds.red.orders }}</td>
+        <td class="num">{{ stats.kinds.red.shares }}</td>
+        <td class="num">{{ '%.4f'|format(stats.kinds.red.total_raw_micros / 10000) }}</td>
+        <td class="num"><strong>{{ stats.kinds.red.total_cents|money }}</strong></td>
+        <td class="num">{{ stats.kinds.red.extra_count }}</td>
+      </tr>
+      <tr class="total-row">
+        <td>合计</td>
+        <td class="num">{{ stats.order_count }}</td>
+        <td class="num">净申购 {{ stats.net_sub }}</td>
+        <td class="num">{{ '%.4f'|format(stats.total_raw_micros / 10000) }}</td>
+        <td class="num"><strong>{{ stats.total_cents|money }}</strong></td>
+        <td class="num">{{ stats.kinds.sub.extra_count + stats.kinds.red.extra_count }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="result-actions">
+    <a class="btn-primary" href="{{ url_for('day_detail', day_id=day.day_id) }}#confirmations">
+      核对逐笔款（原日详情）→
+    </a>
+    <a class="btn-ghost" href="{{ url_for('day_detail', day_id=day.day_id) }}">查看当日留单与定价</a>
+    <a class="btn-ghost" href="{{ url_for('index') }}">返回工作日列表</a>
+  </div>
+  <p class="hint" style="margin-bottom:0">
+    申购、赎回各自按全日总款四舍五入到分；逐笔先舍尾，余分按尾数从大到小补发 1 分，
+    尾数相同按单号数值升序，单号数值相同按受理先后。整日确认款与“已出单”状态在同一事务生效；
+    本页数字全部来自 SQLite 聚合，出单计算为流式 + 本地临时盘，内存不随笔数增长。
+  </p>
+</section>
+{% endblock %}

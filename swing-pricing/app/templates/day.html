@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block body %}
-<p><a href="{{ url_for('index') }}">← 返回总览</a></p>
+<p><a href="{{ url_for('index') }}">← 返回总览</a>
+  {% if day.status == 'confirmed' %}
+  · <a href="{{ url_for('day_result', day_id=day.day_id) }}">查看出单结果与统一净值 →</a>
+  {% endif %}
+</p>
 
 <section class="card">
   <h2>{{ day.day_date }} · <span class="tag {{ day.status }}">{{ day.status|status_cn }}</span></h2>
@@ -61,8 +65,8 @@
   </table>
 </section>
 
-<section class="card">
-  <h2>确认单（出单后同日一起可查）</h2>
+<section class="card" id="confirmations">
+  <h2>确认单（出单后同日一起生效、一起可查；逐笔款核对）</h2>
   <table>
     <thead><tr><th>单号</th><th>类型</th><th class="num">份额</th>
       <th class="num">成交净值(元/份)</th><th class="num">原始总款(元,4位)</th>
