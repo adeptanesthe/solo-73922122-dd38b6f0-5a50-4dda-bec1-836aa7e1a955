@@ -1,0 +1,16 @@
+services:
+  swing-pricing:
+    build: .
+    image: swing-pricing-drill:latest
+    container_name: swing-pricing-drill
+    ports:
+      - "8000:8000"
+    environment:
+      SWING_DB_PATH: /data/swing.db
+      SWING_SECRET: drill-secret-key
+    volumes:
+      - swing_data:/data
+    restart: unless-stopped
+
+volumes:
+  swing_data:

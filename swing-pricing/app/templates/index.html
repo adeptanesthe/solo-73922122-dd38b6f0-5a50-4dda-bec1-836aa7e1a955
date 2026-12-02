@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="grid">
+  <section class="card">
+    <h2>柜台录入申购 / 赎回</h2>
+    <form class="inline" method="post" action="{{ url_for('create_order') }}">
+      <input name="order_no" placeholder="数字单号，如 1005" required inputmode="numeric">
+      <select name="kind">
+        <option value="sub">申购</option>
+        <option value="red">赎回</option>
+      </select>
+      <input name="shares" placeholder="正整数份额" required inputmode="numeric" style="width:130px">
+      <button type="submit">提交留单</button>
+    </form>
+    <p class="hint">
+      开放日：{% if open_day %}{{ open_day.day_date }}{% else %}无（提交时自动建当日）{% endif %}
+      ；封单后提交自动归次日；同号同内容重送只算原日一笔，改内容退回。
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>演练流程</h2>
+    <ol class="muted" style="margin:0; padding-left:18px; line-height:1.9">
+      <li>开放日柜台录单（可反复核对）。</li>
+      <li>财务封单，新单自动进次日开放日。</li>
+      <li>封单后录入基础净值、每份调价额、净份额门槛。</li>
+      <li>出单：净申购/净赎回达门槛则统一净值上调/下调，否则用基础净值。</li>
+      <li>确认单同日一起可查；出单中断重办不重复入账。</li>
+    </ol>
+  </section>
+</div>
+
+<section class="card">
+  <h2>工作日</h2>
+  <table>
+    <thead><tr>
+      <th>日期</th><th>状态</th><th class="num">单数</th>
+      <th class="num">申购份额</th><th class="num">赎回份额</th>
+      <th class="num">净申购</th><th>统一净值(元/份)</th><th></th>
+    </tr></thead>
+    <tbody>
+    {% for d in days %}
+      <tr>
+        <td>{{ d.day_date }}</td>
+        <td><span class="tag {{ d.status }}">{{ d.status|status_cn }}</span></td>
+        <td class="num">{{ d.summary.order_count }}</td>
+        <td class="num">{{ d.summary.sub_shares }}</td>
+        <td class="num">{{ d.summary.red_shares }}</td>
+        <td class="num">{{ d.summary.net_sub }}</td>
+        <td class="num">{{ d.final_nav|price }}</td>
+        <td><a href="{{ url_for('day_detail', day_id=d.day_id) }}">进入 →</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">暂无数据，提交第一张单即自动建日。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

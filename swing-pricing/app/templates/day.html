@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block body %}
+<p><a href="{{ url_for('index') }}">← 返回总览</a></p>
+
+<section class="card">
+  <h2>{{ day.day_date }} · <span class="tag {{ day.status }}">{{ day.status|status_cn }}</span></h2>
+  <table>
+    <tr><th>申购总份额</th><td class="num">{{ summary.sub_shares }}</td>
+        <th>赎回总份额</th><td class="num">{{ summary.red_shares }}</td>
+        <th>净申购（申购−赎回）</th><td class="num">{{ summary.net_sub }}</td></tr>
+    <tr><th>基础净值(元/份)</th><td class="num">{{ day.base_nav|price }}</td>
+        <th>每份调价额(元/份)</th><td class="num">{{ day.adjustment|price }}</td>
+        <th>净份额门槛</th><td class="num">{{ day.threshold if day.threshold is not none else '—' }}</td></tr>
+    <tr><th>出单统一净值(元/份)</th><td class="num">{{ day.final_nav|price }}</td>
+        <th>摆动方向</th><td class="num">
+          {{ {'up':'上调','down':'下调'}.get(day.swing_direction, '未调价/未出单') }}</td>
+        <th>当前开放日</th><td class="num">{{ open_day.day_date if open_day else '—' }}</td></tr>
+  </table>
+
+  <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap">
+    {% if day.status == 'open' %}
+    <form method="post" action="{{ url_for('close_day', day_id=day.day_id) }}">
+      <button class="danger" type="submit">封单（新申请归次日）</button>
+    </form>
+    {% endif %}
+
+    {% if day.status == 'closed' %}
+    <form class="inline" method="post" action="{{ url_for('save_pricing', day_id=day.day_id) }}">
+      <input name="base_nav" placeholder="基础净值 元/份" required style="width:140px"
+             value="{{ '' if day.base_nav is none else (day.base_nav/10000) }}">
+      <input name="adjustment" placeholder="每份调价额 元/份" required style="width:150px"
+             value="{{ '' if day.adjustment is none else (day.adjustment/10000) }}">
+      <input name="threshold" placeholder="净份额门槛" required inputmode="numeric" style="width:120px"
+             value="{{ '' if day.threshold is none else day.threshold }}">
+      <button type="submit">保存定价参数</button>
+    </form>
+    <form method="post" action="{{ url_for('confirm_day', day_id=day.day_id) }}">
+      <button type="submit">出单确认</button>
+    </form>
+    {% endif %}
+  </div>
+  <p class="hint">净值与调价额最多 4 位小数（0.01 分）；基础净值须大于调价额，保证下调后仍为正。</p>
+</section>
+
+<section class="card">
+  <h2>当日留单（{{ summary.order_count }} 笔）</h2>
+  <table>
+    <thead><tr><th>单号</th><th>类型</th><th class="num">份额</th><th>受理时间</th></tr></thead>
+    <tbody>
+    {% for o in summary.orders %}
+      <tr>
+        <td>{{ o.order_no }}</td>
+        <td class="{{ 'badge-sub' if o.kind=='sub' else 'badge-red' }}">{{ o.kind|kind_cn }}</td>
+        <td class="num">{{ o.shares }}</td>
+        <td class="muted">{{ o.created_at }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">当日暂无留单。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>确认单（出单后同日一起可查）</h2>
+  <table>
+    <thead><tr><th>单号</th><th>类型</th><th class="num">份额</th>
+      <th class="num">成交净值(元/份)</th><th class="num">原始总款(元,4位)</th>
+      <th class="num">确认金额(元)</th></tr></thead>
+    <tbody>
+    {% for c in confirms %}
+      <tr>
+        <td>{{ c.order_no }}</td>
+        <td class="{{ 'badge-sub' if c.kind=='sub' else 'badge-red' }}">{{ c.kind|kind_cn }}</td>
+        <td class="num">{{ c.shares }}</td>
+        <td class="num">{{ c.final_nav|price }}</td>
+        <td class="num">{{ '%.4f'|format(c.raw_micros/10000) }}</td>
+        <td class="num">{{ c.amount_cents|money }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">尚未出单或无确认记录。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
